@@ -1,4 +1,4 @@
-import type { RequestHandler } from "express";
+import type { RequestHandler, Response } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { getServiceClient } from "../supabase";
@@ -7,6 +7,16 @@ import { createHash } from "crypto";
 
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+
+function getSupabaseOrRespond(res: Response): ReturnType<typeof getServiceClient> | null {
+  try {
+    return getServiceClient();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Supabase configuration error";
+    res.status(500).json({ error: message });
+    return null;
+  }
+}
 
 const createSchema = z.object({
   title: z.string().min(1),
@@ -28,7 +38,8 @@ function slugify(input: string) {
 }
 
 export const listWorks: RequestHandler = async (_req, res) => {
-  const supabase = getServiceClient();
+  const supabase = getSupabaseOrRespond(res);
+  if (!supabase) return;
   const { data, error } = await supabase.from("works").select("id, slug, title, synopsis, date:published_at, genre, cover_url, purchase_links, created_at").order("created_at", { ascending: false });
   if (error) {
     return res.status(500).json({ error: error.message });
@@ -50,7 +61,8 @@ export const listWorks: RequestHandler = async (_req, res) => {
 
 export const getWorkBySlug: RequestHandler = async (req, res) => {
   const { slug } = req.params as { slug: string };
-  const supabase = getServiceClient();
+  const supabase = getSupabaseOrRespond(res);
+  if (!supabase) return;
   const { data, error } = await supabase
     .from("works")
     .select("id, slug, title, synopsis, date:published_at, genre, cover_url, purchase_links, created_at")
@@ -98,7 +110,8 @@ export const createWork = [
       }
     }
 
-    const supabase = getServiceClient();
+    const supabase = getSupabaseOrRespond(res);
+    if (!supabase) return;
     const slugBase = slugify(title);
     const slugHash = createHash("md5").update(title + date).digest("hex").slice(0, 6);
     const slug = `${slugBase}-${slugHash}`;
@@ -163,7 +176,8 @@ export const deleteWork: RequestHandler = async (req, res) => {
   const { id } = req.params as { id: string };
   if (!id) return res.status(400).json({ error: "id requerido" });
 
-  const supabase = getServiceClient();
+  const supabase = getSupabaseOrRespond(res);
+  if (!supabase) return;
 
   const { data: row, error: fetchErr } = await supabase
     .from("works")
